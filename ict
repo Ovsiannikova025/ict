@@ -1,0 +1,293 @@
+import tkinter as tk
+from tkinter import messagebox
+import json
+import os
+from datetime import datetime
+import calendar
+
+SOUBOR = "ukoly.json"
+ukoly = []
+
+#  Barvy
+BG = "#121212"
+CARD = "#1f1f2e"
+ACCENT = "#6C63FF"
+TEXT = "#ffffff"
+
+#  DRAG & DROP
+dragged_index = None
+
+def on_click(event):
+    global dragged_index
+    dragged_index = listbox.nearest(event.y)
+
+def on_drag(event):
+    global dragged_index
+    new_index = listbox.nearest(event.y)
+
+    if new_index != dragged_index:
+        ukoly.insert(new_index, ukoly.pop(dragged_index))
+        dragged_index = new_index
+        zobraz_ukoly()
+        listbox.selection_set(new_index)
+
+def on_drop(event):
+    uloz_ukoly()
+
+#  DATA
+def nacti_ukoly():
+    global ukoly
+    if os.path.exists(SOUBOR):
+        try:
+            with open(SOUBOR, "r", encoding="utf-8") as f:
+                ukoly = json.load(f)
+        except Exception as e:
+            messagebox.showerror("Chyba", f"Nepodařilo se načíst úkoly:\n{e}")
+            ukoly = []
+
+def uloz_ukoly():
+    with open(SOUBOR, "w", encoding="utf-8") as f:
+        json.dump(ukoly, f, ensure_ascii=False, indent=4)
+
+#  KALENDÁŘ
+def otevrit_kalendar():
+    top = tk.Toplevel(okno)
+    top.title("Vyber datum")
+    top.configure(bg=CARD)
+
+    dnes = datetime.today()
+    rok = dnes.year
+    mesic = dnes.month
+
+    cal = calendar.monthcalendar(rok, mesic)
+
+    header = tk.Label(top, text=f"{mesic}/{rok}", font=("Segoe UI", 14, "bold"), bg=CARD, fg="white")
+    header.grid(row=0, column=0, columnspan=7)
+
+    dny = ["Po", "Út", "St", "Čt", "Pá", "So", "Ne"]
+    for i, den in enumerate(dny):
+        tk.Label(top, text=den, bg=CARD, fg="white").grid(row=1, column=i)
+
+    def vybrat_den(den):
+        datum = f"{rok}-{mesic:02d}-{den:02d}"
+        entry_termin.delete(0, tk.END)
+        entry_termin.insert(0, datum)
+        top.destroy()
+
+    for r, tyden in enumerate(cal):
+        for c, den in enumerate(tyden):
+            if den != 0:
+                tk.Button(
+                    top,
+                    text=str(den),
+                    width=3,
+                    command=lambda d=den: vybrat_den(d),
+                    bg=ACCENT,
+                    fg="white",
+                    relief="flat"
+                ).grid(row=r+2, column=c, padx=1, pady=1)
+
+#  CRUD
+def pridat_ukol():
+    predmet = entry_predmet.get()
+    zadani = entry_zadani.get()
+    termin = entry_termin.get()
+
+    if predmet == "" or zadani == "" or termin == "":
+        messagebox.showwarning("Chyba", "Vyplň všechna pole")
+        return
+
+    ukoly.append({
+        "predmet": predmet,
+        "zadani": zadani,
+        "termin": termin,
+        "splneno": False
+    })
+
+    entry_predmet.delete(0, tk.END)
+    entry_zadani.delete(0, tk.END)
+    entry_termin.delete(0, tk.END)
+
+    uloz_ukoly()
+    zobraz_ukoly()
+
+def zobraz_ukoly():
+    listbox.delete(0, tk.END)
+    dnes = datetime.today().date()
+
+    for ukol in ukoly:
+        stav = "☑" if ukol["splneno"] else "⬜"
+        try:
+            termin = datetime.strptime(ukol["termin"], "%Y-%m-%d").date()
+            if termin < dnes and not ukol["splneno"]:
+                text = f"⚠ {ukol['predmet']} – {ukol['zadani']} – {ukol['termin']} {stav}"
+            else:
+                text = f"{ukol['predmet']} – {ukol['zadani']} – {ukol['termin']} {stav}"
+        except:
+            text = f"{ukol['predmet']} – {ukol['zadani']} – {ukol['termin']} {stav}"
+
+        listbox.insert(tk.END, text)
+
+def prepnout_stav_ukolu():
+    vybrany = listbox.curselection()
+    if not vybrany:
+        return
+    index = vybrany[0]
+    ukoly[index]["splneno"] = not ukoly[index]["splneno"]
+    uloz_ukoly()
+    zobraz_ukoly()
+
+def smazat_ukol():
+    vybrany = listbox.curselection()
+    if not vybrany:
+        return
+    index = vybrany[0]
+    del ukoly[index]
+    uloz_ukoly()
+    zobraz_ukoly()
+
+def smazat_vse():
+    if not ukoly:
+        return
+    if messagebox.askyesno("Potvrzení", "Opravdu chceš smazat všechny úkoly?"):
+        ukoly.clear()
+        uloz_ukoly()
+        zobraz_ukoly()
+
+#  EDIT
+def upravit_ukol():
+    vybrany = listbox.curselection()
+    if not vybrany:
+        messagebox.showwarning("Chyba", "Vyber úkol")
+        return
+
+    index = vybrany[0]
+    ukol = ukoly[index]
+
+    edit = tk.Toplevel(okno)
+    edit.title("Upravit úkol")
+    edit.geometry("300x260")
+    edit.configure(bg=CARD)
+
+    def make_entry(parent, value):
+        e = tk.Entry(parent, bg="#2a2a3d", fg="white", insertbackground="white", relief="flat", justify="center")
+        e.insert(0, value)
+        return e
+
+    tk.Label(edit, text="Předmět", bg=CARD, fg="white").pack(pady=5)
+    e_predmet = make_entry(edit, ukol["predmet"])
+    e_predmet.pack()
+
+    tk.Label(edit, text="Zadání", bg=CARD, fg="white").pack(pady=5)
+    e_zadani = make_entry(edit, ukol["zadani"])
+    e_zadani.pack()
+
+    tk.Label(edit, text="Termín", bg=CARD, fg="white").pack(pady=5)
+    e_termin = make_entry(edit, ukol["termin"])
+    e_termin.pack()
+
+    def ulozit_zmeny():
+        ukol["predmet"] = e_predmet.get()
+        ukol["zadani"] = e_zadani.get()
+        ukol["termin"] = e_termin.get()
+        uloz_ukoly()
+        zobraz_ukoly()
+        edit.destroy()
+
+    tk.Button(edit, text="💾 Uložit", command=ulozit_zmeny, bg="#4CAF50", fg="white", relief="flat").pack(pady=15)
+
+#  STYLY
+def styl_entry(e):
+    e.configure(
+        font=("Segoe UI", 11),
+        bg="#2a2a3d",
+        fg="white",
+        insertbackground="white",
+        relief="flat",
+        justify="center"
+    )
+
+def btn(master, text, cmd, color):
+    return tk.Button(
+        master,
+        text=text,
+        command=cmd,
+        bg=color,
+        fg="white",
+        relief="flat",
+        font=("Segoe UI", 10, "bold"),
+        width=14,
+        pady=5
+    )
+
+#  OKNO
+okno = tk.Tk()
+okno.title("📚 Nástěnka školních úkolů")
+okno.geometry("700x600")
+okno.configure(bg=BG)
+
+wrapper = tk.Frame(okno, bg=BG)
+wrapper.place(relx=0.5, rely=0.5, anchor="center")
+
+title = tk.Label(wrapper, text="📚 Nástěnka školních úkolů", font=("Segoe UI", 22, "bold"), fg=TEXT, bg=BG)
+title.pack(pady=15)
+
+frame = tk.Frame(wrapper, bg=CARD)
+frame.pack(pady=10)
+
+tk.Label(frame, text="Předmět", fg="white", bg=CARD).pack(pady=5)
+entry_predmet = tk.Entry(frame, width=30)
+styl_entry(entry_predmet)
+entry_predmet.pack()
+
+tk.Label(frame, text="Zadání", fg="white", bg=CARD).pack(pady=5)
+entry_zadani = tk.Entry(frame, width=30)
+styl_entry(entry_zadani)
+entry_zadani.pack()
+
+tk.Label(frame, text="Termín", fg="white", bg=CARD).pack(pady=5)
+entry_termin = tk.Entry(frame, width=23)
+styl_entry(entry_termin)
+entry_termin.pack(pady=5)
+
+tk.Button(frame, text="📅 Vybrat datum", command=otevrit_kalendar, bg=ACCENT, fg="white", relief="flat").pack(pady=5)
+
+btn_frame = tk.Frame(wrapper, bg=BG)
+btn_frame.pack(pady=10)
+
+btn(btn_frame, " Přidat", pridat_ukol, "#4CAF50").grid(row=0, column=0, padx=5)
+btn(btn_frame, " Stav", prepnout_stav_ukolu, "#FF9800").grid(row=0, column=1, padx=5)
+btn(btn_frame, " Smazat", smazat_ukol, "#f44336").grid(row=0, column=2, padx=5)
+btn(btn_frame, " Upravit", upravit_ukol, "#2196F3").grid(row=0, column=3, padx=5)
+btn(btn_frame, " Smazat vše", smazat_vse, "#9C27B0").grid(row=0, column=4, padx=5)
+
+listbox_frame = tk.Frame(wrapper, bg=BG)
+listbox_frame.pack(pady=15)
+
+scrollbar = tk.Scrollbar(listbox_frame)
+scrollbar.pack(side=tk.RIGHT, fill=tk.Y)
+
+listbox = tk.Listbox(
+    listbox_frame,
+    width=70,
+    height=12,
+    font=("Segoe UI", 11),
+    bg="#1e1e2e",
+    fg="white",
+    selectbackground=ACCENT,
+    relief="flat",
+    yscrollcommand=scrollbar.set
+)
+listbox.pack(side=tk.LEFT)
+
+scrollbar.config(command=listbox.yview)
+
+#  DRAG EVENTS
+listbox.bind("<Button-1>", on_click)
+listbox.bind("<B1-Motion>", on_drag)
+listbox.bind("<ButtonRelease-1>", on_drop)
+
+nacti_ukoly()
+zobraz_ukoly()
+
+okno.mainloop()
